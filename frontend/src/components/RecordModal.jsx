@@ -44,6 +44,7 @@ export default function RecordModal({ isOpen, onClose }) {
     }
 
     setSubmitting(true);
+    const prevDataSnapshot = data;
     try {
       const payload = {
         jenis,
@@ -177,6 +178,7 @@ export default function RecordModal({ isOpen, onClose }) {
       refreshLogs();
       refreshData(true); // realtime background sync
     } catch (err) {
+      if (prevDataSnapshot) setData(prevDataSnapshot);
       showToast('Gagal menyimpan transaksi: ' + err.message, 'error');
     } finally {
       setSubmitting(false);

@@ -215,7 +215,7 @@ async function executeAtomicWrites(payload) {
       const existingItems = curCat?.items || [];
       const nextRow = 6 + existingItems.length;
 
-      if (nextRow <= 19) {
+      if (nextRow <= 24) {
         await fetch(APPS_SCRIPT_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },

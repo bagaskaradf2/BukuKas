@@ -107,6 +107,10 @@ function doPost(e) {
         return jsonResponse({ message: 'Action tidak dikenal: ' + action }, 400);
     }
 
+    if (result && result.error) {
+      return jsonResponse({ message: result.error }, 400);
+    }
+
     // Langsung baca kembali data segar agar realtime 2 arah
     const freshData = readAllSheets(ss);
     return jsonResponse({
@@ -140,6 +144,10 @@ function handleIntegratedTransaction(ss, p) {
     nominal: nominal,
     keterangan: p.keterangan || (targetAlokasi ? targetAlokasi.replace('RAB_', '') : 'Kas')
   });
+
+  if (bbResult && bbResult.error) {
+    return { error: bbResult.error };
+  }
 
   // 2. Hubungkan ke RAB atau Kartu Iuran secara otomatis
   if (jenis === 'Pengeluaran') {
@@ -208,12 +216,14 @@ function handleAddRabHarianItem(ss, p) {
   };
   const cStart = catMap[p.category] || 1;
 
-  // Cari baris kosong di rows 6 s.d 19
+  // Cari baris kosong di rows 6 s.d 24 (sebelum baris total di row 25)
   let targetRow = null;
   let nextNo = 1;
-  for (let r = 6; r <= 19; r++) {
+  for (let r = 6; r <= 24; r++) {
     const keb = sheet.getRange(r, cStart + 1).getValue();
     const curNo = sheet.getRange(r, cStart).getValue();
+    const kebUpper = String(keb || '').trim().toUpperCase();
+    if (kebUpper === 'TOTAL' || kebUpper === 'JUMLAH') break;
     if (curNo && typeof curNo === 'number') nextNo = curNo + 1;
     if (!keb) {
       targetRow = r;
@@ -493,6 +503,28 @@ function readRabProker(sheet) {
   return result;
 }
 
+function isBbKasSummaryRow_(blnLbl, rawTgl, dsk) {
+  const labels = [blnLbl, rawTgl, dsk].map(v => String(v || '').trim().toUpperCase());
+  return labels.some(lbl => lbl === 'TOTAL' || lbl === 'JUMLAH' || lbl === 'SALDO AKHIR' || lbl.indexOf('TOTAL ') === 0);
+}
+
+function findLastBbKasRow_(sheet, cStart) {
+  const maxScan = Math.max(sheet.getLastRow(), 71);
+  let lastRow = 7;
+  for (let r = 8; r <= maxScan; r++) {
+    const blnLbl = sheet.getRange(r, cStart).getValue();
+    const rawTgl = sheet.getRange(r, cStart + 1).getValue();
+    const dsk = sheet.getRange(r, cStart + 2).getValue();
+    if (isBbKasSummaryRow_(blnLbl, rawTgl, dsk)) break;
+    const msk = sheet.getRange(r, cStart + 3).getValue();
+    const klr = sheet.getRange(r, cStart + 4).getValue();
+    if (dsk || (msk !== '' && msk !== null && msk !== 0) || (klr !== '' && klr !== null && klr !== 0)) {
+      lastRow = r;
+    }
+  }
+  return lastRow;
+}
+
 function readBbKas(sheet) {
   if (!sheet) return {};
   const values = sheet.getDataRange().getValues();
@@ -512,7 +544,7 @@ function readBbKas(sheet) {
     const txs = [];
     let lastTanggal = null;
 
-    for (let r = 6; r < 71; r++) {
+    for (let r = 6; r < values.length; r++) {
       const blnLbl = values[r][cIdx];
       const rawTgl = values[r][cIdx + 1];
       const dsk = values[r][cIdx + 2];
@@ -520,6 +552,10 @@ function readBbKas(sheet) {
       const klr = values[r][cIdx + 4];
       const sld = values[r][cIdx + 5];
       const ket = values[r][cIdx + 6];
+
+      if (isBbKasSummaryRow_(blnLbl, rawTgl, dsk)) {
+        break;
+      }
 
       if (dsk || (msk !== '' && msk !== null && msk !== 0) || (klr !== '' && klr !== null && klr !== 0)) {
         let tgl = null;
@@ -693,9 +729,26 @@ function handleAddBbKasTransaction(ss, p) {
   };
   const cStart = monthColMap[bulan] || 1;
 
+  // Cari baris kosong mulai dari baris 8 tanpa batas 71 baris; sisipkan baris baru jika mentok baris TOTAL atau batas sheet
   let targetRow = null;
-  for (let r = 8; r <= 71; r++) {
+  const maxScan = Math.max(sheet.getLastRow() + 2, 500);
+  for (let r = 8; r <= maxScan; r++) {
+    if (r > sheet.getMaxRows()) {
+      sheet.insertRowAfter(sheet.getMaxRows());
+      targetRow = r;
+      break;
+    }
+
+    const blnLbl = sheet.getRange(r, cStart).getValue();
+    const rawTgl = sheet.getRange(r, cStart + 1).getValue();
     const dsk = sheet.getRange(r, cStart + 2).getValue();
+    if (isBbKasSummaryRow_(blnLbl, rawTgl, dsk)) {
+      sheet.insertRowBefore(r);
+      sheet.getRange(r - 1, cStart, 1, 7).copyFormatToRange(sheet, cStart, cStart + 6, r, r);
+      targetRow = r;
+      break;
+    }
+
     const msk = sheet.getRange(r, cStart + 3).getValue();
     const klr = sheet.getRange(r, cStart + 4).getValue();
     if (!dsk && !msk && !klr) {
@@ -704,7 +757,7 @@ function handleAddBbKasTransaction(ss, p) {
     }
   }
 
-  if (!targetRow) return { error: "Buku kas penuh" };
+  if (!targetRow) return { error: "Buku kas tidak dapat menambah baris baru" };
 
   sheet.getRange(targetRow, cStart + 1).setValue(tanggal);
   sheet.getRange(targetRow, cStart + 2).setValue(deskripsi);
@@ -725,14 +778,16 @@ function handleAddBbKasTransaction(ss, p) {
     const n7Formula = n7Cell.getFormula();
     const n7Val = n7Cell.getValue();
     if (!n7Formula && (!n7Val || n7Val === 0)) {
-      n7Cell.setFormula('=F71');
+      const lastOktRow = findLastBbKasRow_(sheet, 1);
+      n7Cell.setFormula('=F' + lastOktRow);
     }
   } else if (cStart === 17) { // DESEMBER
     const v7Cell = sheet.getRange(7, 22);
     const v7Formula = v7Cell.getFormula();
     const v7Val = v7Cell.getValue();
     if (!v7Formula && (!v7Val || v7Val === 0)) {
-      v7Cell.setFormula('=N71');
+      const lastNovRow = findLastBbKasRow_(sheet, 9);
+      v7Cell.setFormula('=N' + lastNovRow);
     }
   }
 
@@ -814,16 +869,8 @@ function handleDeleteBbKasTransaction(ss, p) {
   };
   const cStart = monthColMap[bulan] || 1;
 
-  // Cari baris terakhir yang terisi di kolom bulan ini
-  let lastRow = targetRow;
-  for (let r = targetRow; r <= 71; r++) {
-    const dsk = sheet.getRange(r, cStart + 2).getValue();
-    const msk = sheet.getRange(r, cStart + 3).getValue();
-    const klr = sheet.getRange(r, cStart + 4).getValue();
-    if (dsk || (msk !== '' && msk !== null && msk !== 0) || (klr !== '' && klr !== null && klr !== 0)) {
-      lastRow = r;
-    }
-  }
+  // Cari baris terakhir yang terisi di kolom bulan ini (mendukung > 71 baris)
+  const lastRow = Math.max(targetRow, findLastBbKasRow_(sheet, cStart));
 
   const saldoColLetter = cStart === 1 ? 'F' : (cStart === 9 ? 'N' : 'V');
   const masukColLetter = cStart === 1 ? 'D' : (cStart === 9 ? 'L' : 'T');
