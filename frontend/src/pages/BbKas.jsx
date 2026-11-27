@@ -183,7 +183,7 @@ export default function BbKas() {
   };
 
   return (
-    <div className="space-y-4 pb-10">
+    <div className="space-y-4 pb-2">
       
       {/* Pos Alokasi Datalist Suggestions */}
       <datalist id="pos-alokasi-list">
@@ -301,19 +301,19 @@ export default function BbKas() {
 
       {/* Ledger Table */}
       <div className="bg-white rounded-2xl border border-zinc-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto w-full">
-          <table className="w-full min-w-[760px] text-left text-xs border-collapse">
-            <thead className="bg-zinc-50 text-zinc-500 border-b border-zinc-200/80 text-[11px] font-semibold">
+        <div className="overflow-x-auto min-h-[380px] sm:min-h-[480px] max-h-[68dvh] sm:max-h-[74dvh] lg:max-h-[76dvh] overflow-y-auto overscroll-contain">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="sticky top-0 bg-zinc-50 text-zinc-500 border-b border-zinc-200/80 z-10 text-[11px] font-semibold">
               <tr>
-                <th className="py-3 px-2.5 sm:px-3 text-center w-10">No</th>
-                <th className="py-3 px-2.5 sm:px-3 w-20 sm:w-24 whitespace-nowrap">Tanggal</th>
-                <th className="py-3 px-2.5 sm:px-3 min-w-[160px] sm:min-w-[200px]">Deskripsi Transaksi</th>
-                <th className="py-3 px-2.5 sm:px-3 text-right w-28 sm:w-32 whitespace-nowrap text-emerald-800">Uang Masuk</th>
-                <th className="py-3 px-2.5 sm:px-3 text-right w-28 sm:w-32 whitespace-nowrap text-rose-800">Uang Keluar</th>
-                <th className="py-3 px-3 sm:px-4 text-right w-32 sm:w-36 whitespace-nowrap font-bold text-zinc-950 bg-zinc-100/60">Saldo Kas</th>
-                <th className="py-3 px-2.5 sm:px-3 w-36 sm:w-40">Alokasi / Pos</th>
+                <th className="py-3 px-3 text-center w-10">No</th>
+                <th className="py-3 px-3 w-24">Tanggal</th>
+                <th className="py-3 px-3 min-w-[200px]">Deskripsi Transaksi</th>
+                <th className="py-3 px-3 text-right w-32 text-emerald-800">Uang Masuk</th>
+                <th className="py-3 px-3 text-right w-32 text-rose-800">Uang Keluar</th>
+                <th className="py-3 px-4 text-right w-36 font-bold text-zinc-950 bg-zinc-100/60">Saldo Kas</th>
+                <th className="py-3 px-3 w-40">Alokasi / Pos</th>
                 {role === 'Bendahara' && (
-                  <th className="py-3 px-2.5 sm:px-3 text-center w-32 sm:w-36 whitespace-nowrap">Aksi</th>
+                  <th className="py-3 px-3 text-center w-36">Aksi</th>
                 )}
               </tr>
             </thead>
