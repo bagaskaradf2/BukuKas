@@ -1,0 +1,13 @@
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  VITE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzLtPONzUvU6SDjjijOqPfnL__ItI-1haI-NJVAJ7c0LsiGuABCMz7bVZwxSLnk-n0Y/exec"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
