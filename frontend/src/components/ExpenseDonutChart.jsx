@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { formatRupiah } from '../utils/formatters';
-import { Search, PieChart } from 'lucide-react';
+import { Search, PieChart, ChevronRight, X, Calendar } from 'lucide-react';
+
+const ORDERED_MONTHS = ['OKTOBER', 'NOVEMBER', 'DESEMBER'];
 
 const COLOR_PALETTE = [
   '#f43f5e', // Rose
@@ -27,14 +29,14 @@ const COLOR_PALETTE = [
 
 function normalizeDescriptionKey(desc) {
   if (!desc) return 'lainnya';
-  let clean = desc.trim().toLowerCase();
+  let clean = desc.trim().toLowerCase().replace(/\s+/g, ' ');
   clean = clean.replace(/^(beli|bayar|isi)\s+/i, '').trim();
   return clean || 'lainnya';
 }
 
 function formatDescriptionTitle(desc) {
   if (!desc) return 'Pengeluaran Lainnya';
-  let clean = desc.trim();
+  let clean = desc.trim().replace(/\s+/g, ' ');
   clean = clean.replace(/^(beli|bayar|isi)\s+/i, '').trim();
   if (!clean) return desc.trim();
   return clean
@@ -96,10 +98,12 @@ export default function ExpenseDonutChart({
   const [selectedMonth, setSelectedMonth] = useState(getInitialMonth);
   const [hoveredId, setHoveredId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedDetail, setSelectedDetail] = useState(null);
+  const [detailMonth, setDetailMonth] = useState(selectedMonth);
 
   // Sinkronisasi otomatis saat data pertama kali dimuat
   const hasAutoSelected = React.useRef(false);
-  React.useEffect(() => {
+  useEffect(() => {
     if (!hasAutoSelected.current && bbKas) {
       const init = getInitialMonth();
       if (init !== 'OKTOBER') {
@@ -109,21 +113,45 @@ export default function ExpenseDonutChart({
     }
   }, [bbKas]);
 
-  // 1. Ambil transaksi pengeluaran sesuai bulan yang dipilih
-  const getTransactions = () => {
-    if (selectedMonth === 'SEMUA') {
-      const all = [];
-      Object.keys(bbKas).forEach((m) => {
-        const txs = bbKas[m] || [];
-        all.push(...txs);
-      });
-      return all.filter((t) => Number(t.keluar) > 0);
-    }
-    const currentList = bbKas[selectedMonth] || [];
-    return currentList.filter((t) => Number(t.keluar) > 0);
+  const openDetail = (item) => {
+    setSelectedDetail(item);
+    setDetailMonth(selectedMonth);
   };
 
-  const expenseTxs = getTransactions();
+  useEffect(() => {
+    if (!selectedDetail) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedDetail(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedDetail]);
+
+  // 1. Ambil transaksi pengeluaran sesuai bulan yang dipilih
+  const getTransactionsForMonth = (monthKey) => {
+    if (monthKey === 'SEMUA') {
+      const all = [];
+      const monthKeys = [
+        ...ORDERED_MONTHS.filter((m) => Array.isArray(bbKas[m])),
+        ...Object.keys(bbKas).filter((m) => !ORDERED_MONTHS.includes(m))
+      ];
+      monthKeys.forEach((m) => {
+        const txs = bbKas[m] || [];
+        txs.forEach((tx) => {
+          if (Number(tx.keluar) > 0) {
+            all.push({ ...tx, monthName: m });
+          }
+        });
+      });
+      return all;
+    }
+    const currentList = bbKas[monthKey] || [];
+    return currentList
+      .filter((t) => Number(t.keluar) > 0)
+      .map((tx) => ({ ...tx, monthName: monthKey }));
+  };
+
+  const expenseTxs = getTransactionsForMonth(selectedMonth);
   const totalExpense = expenseTxs.reduce((sum, tx) => sum + (Number(tx.keluar) || 0), 0);
 
   // 2. Agregasi data sesuai mode ('deskripsi' atau 'pos')
@@ -306,6 +334,7 @@ export default function ExpenseDonutChart({
                       key={slice.id} 
                       onMouseEnter={() => setHoveredId(slice.id)} 
                       onMouseLeave={() => setHoveredId(null)}
+                      onClick={() => openDetail(slice)}
                       className="cursor-pointer"
                     >
                       <circle
@@ -378,12 +407,17 @@ export default function ExpenseDonutChart({
 
             {/* Subheader: Rincian & Search */}
             <div className="w-full mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between gap-2 px-1">
-              <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
-                Rincian {mode === 'deskripsi' ? 'Item Pengeluaran' : 'Alokasi Pos'} ({categories.length})
-              </span>
+              <div>
+                <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider block">
+                  Rincian {mode === 'deskripsi' ? 'Item Pengeluaran' : 'Alokasi Pos'} ({categories.length})
+                </span>
+                <span className="text-[10px] text-zinc-400 block">
+                  Klik salah satu item untuk lihat daftar tanggal &amp; jumlah
+                </span>
+              </div>
 
               {categories.length > 5 && (
-                <div className="relative w-36 sm:w-44">
+                <div className="relative w-36 sm:w-44 shrink-0">
                   <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -408,11 +442,13 @@ export default function ExpenseDonutChart({
                   const hasAnyHover = Boolean(hoveredId);
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={cat.id}
                       onMouseEnter={() => setHoveredId(cat.id)}
                       onMouseLeave={() => setHoveredId(null)}
-                      className={`px-3 py-2.5 flex items-center justify-between text-xs transition-colors rounded-xl cursor-pointer ${
+                      onClick={() => openDetail(cat)}
+                      className={`group w-full text-left px-3 py-2.5 flex items-center justify-between text-xs transition-colors rounded-xl cursor-pointer ${
                         isHovered 
                           ? 'bg-zinc-100' 
                           : hasAnyHover 
@@ -432,23 +468,24 @@ export default function ExpenseDonutChart({
                           <span className="font-semibold text-zinc-900 block truncate">
                             {cat.name}
                           </span>
-                          {cat.count > 1 && mode === 'deskripsi' && (
+                          {cat.count > 1 && (
                             <span className="text-[10px] text-zinc-400 block font-normal">
-                              Dibeli {cat.count}x
+                              {mode === 'deskripsi' ? `Dibeli ${cat.count}x` : `${cat.count} transaksi`}
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center space-x-3.5 shrink-0 text-right">
-                        <span className="font-semibold text-zinc-500 tabular-nums text-xs min-w-[38px]">
+                      <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0 text-right">
+                        <span className="font-semibold text-zinc-500 tabular-nums text-xs min-w-[36px]">
                           {cat.pct}
                         </span>
                         <span className="font-bold text-zinc-950 tabular-nums text-xs">
                           {formatRupiah(cat.amount)}
                         </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-300 group-hover:text-zinc-600 transition-transform group-hover:translate-x-0.5 shrink-0" />
                       </div>
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -457,6 +494,196 @@ export default function ExpenseDonutChart({
           </div>
         )}
       </div>
+
+      {/* Modal Detail Transaksi per Item / Alokasi Pos */}
+      {selectedDetail && (() => {
+        const detailTxs = getTransactionsForMonth(detailMonth).filter((tx) => {
+          if (mode === 'deskripsi') {
+            return normalizeDescriptionKey(tx.deskripsi) === selectedDetail.id;
+          }
+          return normalizePosName(tx.keterangan, tx.deskripsi) === selectedDetail.id;
+        });
+        const detailTotal = detailTxs.reduce((sum, tx) => sum + (Number(tx.keluar) || 0), 0);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-2xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setSelectedDetail(null)}
+          >
+            <div
+              className="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl border border-zinc-200/90 shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 border-b border-zinc-100 bg-zinc-50/70 flex items-start justify-between gap-3">
+                <div className="flex items-start space-x-3 min-w-0">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full shrink-0 mt-1 shadow-2xs"
+                    style={{ backgroundColor: selectedDetail.color }}
+                  />
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm sm:text-base text-zinc-950 leading-snug break-words">
+                      {selectedDetail.name}
+                    </h3>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      {mode === 'deskripsi'
+                        ? 'Daftar seluruh pembelian item berdasarkan deskripsi'
+                        : 'Daftar seluruh pengeluaran berdasarkan alokasi pos'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedDetail(null)}
+                  aria-label="Tutup rincian"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-800 hover:bg-zinc-200/60 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Filter Bulan & Ringkasan */}
+              <div className="px-5 py-3 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
+                <div className="flex items-center space-x-1 bg-zinc-100 p-1 rounded-xl text-[11px] self-start">
+                  {['OKTOBER', 'NOVEMBER', 'DESEMBER', 'SEMUA'].map((m) => (
+                    <button
+                      type="button"
+                      key={m}
+                      onClick={() => setDetailMonth(m)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                        detailMonth === m
+                          ? 'bg-white text-zinc-950 shadow-2xs'
+                          : 'text-zinc-600 hover:text-zinc-950'
+                      }`}
+                    >
+                      {m === 'SEMUA' ? 'Semua' : m.slice(0, 3)}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-4 text-xs">
+                  <div>
+                    <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider block">
+                      Frekuensi
+                    </span>
+                    <span className="font-bold text-zinc-900 tabular-nums">
+                      {detailTxs.length} transaksi
+                    </span>
+                  </div>
+                  <div className="h-6 w-px bg-zinc-200" />
+                  <div className="text-right">
+                    <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider block">
+                      Total ({detailMonth === 'SEMUA' ? 'Semua Bulan' : detailMonth.slice(0, 3)})
+                    </span>
+                    <span className="font-bold text-rose-600 tabular-nums text-sm">
+                      {formatRupiah(detailTotal)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Daftar Transaksi */}
+              <div className="flex-1 overflow-y-auto overscroll-contain">
+                {detailTxs.length === 0 ? (
+                  <div className="py-12 px-5 text-center text-xs text-zinc-400 font-medium">
+                    Tidak ada transaksi untuk <span className="font-semibold text-zinc-600">{selectedDetail.name}</span> di periode {detailMonth === 'SEMUA' ? 'ini' : detailMonth}.
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Compact List */}
+                    <div className="sm:hidden divide-y divide-zinc-100">
+                      {detailTxs.map((tx, idx) => {
+                        const shortMonth = (tx.monthName || '').slice(0, 3).toUpperCase();
+                        const tglLabel = tx.tanggal ? `${shortMonth} ${tx.tanggal}` : shortMonth || '-';
+                        const posLabel = normalizePosName(tx.keterangan, tx.deskripsi);
+
+                        return (
+                          <div key={`${tx.monthName}-${tx.row}-${idx}`} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center space-x-2">
+                                <span className="text-[10px] font-semibold text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded inline-flex items-center space-x-1 shrink-0">
+                                  <Calendar className="w-2.5 h-2.5 text-zinc-400" />
+                                  <span>{tglLabel}</span>
+                                </span>
+                                <span className="text-[10px] font-medium text-zinc-500 truncate">
+                                  {posLabel}
+                                </span>
+                              </div>
+                              <div className="font-semibold text-zinc-900 break-words">
+                                {tx.deskripsi}
+                              </div>
+                            </div>
+                            <div className="font-bold text-rose-600 tabular-nums shrink-0 text-right">
+                              {formatRupiah(tx.keluar)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table */}
+                    <table className="hidden sm:table w-full text-left text-xs border-collapse">
+                      <thead className="sticky top-0 bg-zinc-50 text-zinc-500 border-b border-zinc-200/80 text-[11px] font-semibold">
+                        <tr>
+                          <th className="py-2.5 px-4 w-10 text-center">No</th>
+                          <th className="py-2.5 px-3 w-24">Tanggal</th>
+                          <th className="py-2.5 px-3">Deskripsi Transaksi</th>
+                          <th className="py-2.5 px-3 w-44">Alokasi / Pos</th>
+                          <th className="py-2.5 px-4 w-32 text-right">Jumlah</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100">
+                        {detailTxs.map((tx, idx) => {
+                          const shortMonth = (tx.monthName || '').slice(0, 3).toUpperCase();
+                          const tglLabel = tx.tanggal ? `${shortMonth} ${tx.tanggal}` : shortMonth || '-';
+                          const posLabel = normalizePosName(tx.keterangan, tx.deskripsi);
+
+                          return (
+                            <tr key={`${tx.monthName}-${tx.row}-${idx}`} className="hover:bg-zinc-50/80 transition-colors">
+                              <td className="py-2.5 px-4 text-center text-zinc-400 font-medium tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-zinc-500 whitespace-nowrap">
+                                {tglLabel}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-zinc-900">
+                                {tx.deskripsi}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 font-medium text-[11px]">
+                                  {posLabel}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-bold tabular-nums text-rose-600 whitespace-nowrap">
+                                {formatRupiah(tx.keluar)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-5 py-3 border-t border-zinc-100 bg-zinc-50/70 flex items-center justify-between text-xs">
+                <span className="text-zinc-500">
+                  Menampilkan <span className="font-semibold text-zinc-800">{detailTxs.length}</span> catatan kas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDetail(null)}
+                  className="px-4 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold transition cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );
